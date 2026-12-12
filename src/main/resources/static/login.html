@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Online Library: sign in</title>
+<style>
+body{margin:0 auto;max-width:360px;padding:32px 16px;font:16px/1.5 Georgia,serif;background:#f3f6f7;color:#14252b}
+h1{color:#123f4a}form{display:grid;gap:8px;margin-bottom:32px}
+input,select,button{font:inherit;padding:8px;border:1px solid #9ab0b6;border-radius:6px}
+button{background:#e0a526;cursor:pointer}#msg{color:#a32116}
+</style></head><body>
+<h1>Online Library</h1><p id="msg" role="alert"></p>
+<h2>Sign in</h2>
+<form method="post" action="/login" id="login"><input type="hidden" name="_csrf">
+<input name="username" placeholder="Member ID" required><input name="password" type="password" placeholder="Password" required><button>Sign in</button></form>
+<h2>Create an account</h2>
+<form id="reg"><select name="role" aria-label="Role"><option>Student</option><option>Professor</option></select>
+<input name="userId" placeholder="Member ID" maxlength="50" required><input name="name" placeholder="Full name" maxlength="100" required>
+<input name="password" type="password" minlength="8" maxlength="72" placeholder="Password (8+ characters)" autocomplete="new-password" required>
+<input name="code" type="password" placeholder="Professor code (professors only)"><button>Create account</button></form>
+<script>
+const msg=document.getElementById('msg'), login=document.getElementById('login'), reg=document.getElementById('reg');
+const token=async()=>(await (await fetch('/api/csrf')).json()).token;
+token().then(t=>login._csrf.value=t);
+if(location.search==='?error') msg.textContent='Wrong member ID or password.';
+reg.onsubmit=async e=>{e.preventDefault();
+  const r=await fetch('/api/register',{method:'POST',headers:{'Content-Type':'application/json','X-XSRF-TOKEN':await token()},body:JSON.stringify(Object.fromEntries(new FormData(reg)))});
+  if(r.ok){reg.reset();msg.textContent='Account created. Sign in above.'}
+  else msg.textContent=r.status===429?'Too many tries. Wait 15 minutes.':((await r.json().catch(()=>({}))).message||'Could not register. Reload and try again.');
+  scrollTo(0,0)};
+</script></body></html>

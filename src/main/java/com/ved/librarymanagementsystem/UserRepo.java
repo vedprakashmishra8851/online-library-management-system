@@ -1,0 +1,8 @@
+package com.ved.librarymanagementsystem;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface UserRepo extends JpaRepository<User, String> {
+
+    boolean existsByUserIdIgnoreCase(String userId);
+
+}

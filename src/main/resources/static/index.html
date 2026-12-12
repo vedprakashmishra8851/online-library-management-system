@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Online Library</title>
+<link href="https://fonts.googleapis.com/css2?family=Literata:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font:16px/1.5 Literata,Georgia,serif;background:#f3f6f7;color:#14252b}
+header{background:#123f4a;color:#fff;padding:24px 5% 0}h1{margin:0 0 4px}
+nav button{background:none;color:#fff;border:0;border-radius:6px 6px 0 0;padding:10px 18px}
+nav button.on{background:#f3f6f7;color:#14252b}
+main{padding:20px 5%}section{display:none}section.on{display:block}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+input,select,button{font:inherit;padding:7px 10px;border:1px solid #9ab0b6;border-radius:6px}
+button{cursor:pointer;background:#fff}form button{background:#e0a526;border-color:#e0a526}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:#fff}
+th,td{text-align:left;padding:10px;border-bottom:1px solid #dde6e8}
+#msg{min-height:24px;color:#a32116}
+.member .admin,body:not(.member) .mine{display:none!important}
+</style></head><body class="member">
+<header><h1>Online Library</h1><p id="stats"></p><p><span id="who"></span> <button id="out">Sign out</button></p>
+<nav><button class="on" data-t="cat">Catalogue</button><button class="admin" data-t="mem">Members and loans</button><button class="admin" data-t="aut">Authors</button></nav></header>
+<main><p id="msg" role="alert"></p>
+<section id="cat" class="on">
+<p class="mine"><span id="loan"></span> <button id="pw">Change password</button></p>
+<form class="admin" data-url="items"><select name="type" aria-label="Type"><option>Book</option><option>Magazine</option></select>
+<input name="itemId" placeholder="Item ID" required><input name="title" placeholder="Title" required>
+<select name="authorId" id="authorSel" aria-label="Author"></select><input name="issueNo" type="number" min="1" placeholder="Issue no. (magazines)"><button>Add item</button></form>
+<input id="q" placeholder="Search the catalogue" aria-label="Search">
+<div class="scroll"><table id="items"></table></div></section>
+<section id="mem"><form data-url="users"><select name="role" aria-label="Role"><option>Student</option><option>Professor</option></select>
+<input name="userId" placeholder="Member ID" required><input name="name" placeholder="Name" required><input name="password" type="password" minlength="8" placeholder="Temporary password" autocomplete="new-password" required><button>Add member</button></form>
+<p>Each member can hold one item. Students can borrow books only.</p><div class="scroll"><table id="users"></table></div></section>
+<section id="aut"><form data-url="authors"><input name="name" placeholder="Author name" required><input name="biography" placeholder="Biography">
+<input name="published" type="number" min="0" value="0" aria-label="Books published"><button>Add author</button></form><div class="scroll"><table id="authors"></table></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s), enc=encodeURIComponent;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let me={},items=[],users=[],authors=[];
+const btn=(label,method,url)=>`<button data-m="${method}" data-u="${esc(url)}">${label}</button>`;
+const table=(heads,rows)=>'<tr>'+heads.map(h=>`<th>${h}</th>`).join('')+'</tr>'+(rows.join('')||`<tr><td colspan="${heads.length}">Nothing here yet.</td></tr>`);
+async function api(url,method='GET',body){
+  const r=await fetch('/api/'+url,{method,headers:{'Content-Type':'application/json','X-XSRF-TOKEN':(document.cookie.match(/XSRF-TOKEN=([^;]+)/)||[])[1]||''},body:body&&JSON.stringify(body)});
+  if(r.redirected||r.status===401){location='/login.html';return new Promise(()=>{})}
+  if(!r.ok) throw new Error((await r.json()).message);
+  return method==='GET'?r.json():null;
+}
+async function load(){
+  me=await api('me');
+  document.body.className=me.admin?'':'member';
+  $('#who').textContent='Signed in as '+me.name+' ('+me.role+')';
+  items=await api('items');
+  if(me.admin)[users,authors]=await Promise.all([api('users'),api('authors')]);
+  $('#loan').innerHTML=me.borrowed?'You have '+esc(me.borrowed.title)+' '+btn('Return','POST','my/return'):'You have no item on loan.';
+  const out=items.filter(i=>!i.available).length;
+  $('#stats').textContent=`${items.length} items, ${out} on loan`;
+  $('#authorSel').innerHTML='<option value="">Author (books)</option>'+authors.map(a=>`<option value="${a.id}">${esc(a.authorName)}</option>`).join('');
+  draw();
+  $('#users').innerHTML=table(['ID','Name','Role','Loan',''],users.map(u=>{
+    const b=u.borrowedItem, base='users/'+enc(u.userId);
+    const can=items.filter(i=>i.available&&(u.role==='Professor'||i.type==='Book'));
+    const loan=b?esc(b.title)+' '+btn('Return','POST',base+'/return')
+      :`<select data-lend="${esc(base)}" aria-label="Lend to ${esc(u.name)}"><option value="">Lend an item…</option>${can.map(i=>`<option value="${esc(i.itemId)}">${esc(i.title)}</option>`).join('')}</select>`;
+    return `<tr><td>${esc(u.userId)}</td><td>${esc(u.name)}</td><td>${u.role}</td><td>${loan}</td><td>${btn('Remove','DELETE',base)}</td></tr>`}));
+  $('#authors').innerHTML=table(['Name','Biography','Published',''],authors.map(a=>`<tr><td>${esc(a.authorName)}</td><td>${esc(a.biography)}</td><td>${a.noOfBookPublished}</td><td>${btn('Remove','DELETE','authors/'+a.id)}</td></tr>`));
+}
+function draw(){
+  const q=$('#q').value.toLowerCase();
+  $('#items').innerHTML=table(['ID','Title','Type','Details','Status',''],items.filter(i=>(i.itemId+i.title+i.detail).toLowerCase().includes(q)).map(i=>
+    `<tr><td>${esc(i.itemId)}</td><td>${esc(i.title)}</td><td>${i.type}</td><td>${esc(i.detail)}</td><td>${i.available?'Available':'On loan'}</td><td>${me.admin?btn('Remove','DELETE','items/'+enc(i.itemId)):i.available&&!me.borrowed&&(me.role==='Professor'||i.type==='Book')?btn('Borrow','POST','my/borrow/'+enc(i.itemId)):''}</td></tr>`));
+}
+async function act(fn){$('#msg').textContent='';try{await fn();await load()}catch(e){$('#msg').textContent=e.message}}
+$('#q').oninput=draw;
+document.onclick=e=>{const d=e.target.dataset;
+  if(d.t){document.querySelectorAll('section,nav button').forEach(x=>x.classList.toggle('on',x.id===d.t||x.dataset.t===d.t))}
+  if(d.m&&(d.m!=='DELETE'||confirm('Remove this record?'))) act(()=>api(d.u,d.m))};
+document.onchange=e=>{const base=e.target.dataset.lend;if(base&&e.target.value) act(()=>api(base+'/borrow/'+enc(e.target.value),'POST'))};
+document.onsubmit=e=>{e.preventDefault();const f=e.target;act(async()=>{await api(f.dataset.url,'POST',Object.fromEntries(new FormData(f)));f.reset()})};
+$('#out').onclick=()=>act(async()=>{await fetch('/logout',{method:'POST',headers:{'X-XSRF-TOKEN':(document.cookie.match(/XSRF-TOKEN=([^;]+)/)||[])[1]||''}});location='/login.html?logout'});
+$('#pw').onclick=()=>{const password=prompt('New password (8 or more characters)');if(password)act(()=>api('my/password','POST',{password}))};
+act(async()=>{});
+</script></body></html>
